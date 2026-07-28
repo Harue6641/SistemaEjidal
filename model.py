@@ -236,9 +236,10 @@ class SACEModelV2:
         conn = self.get_connection()
         if not conn: return pd.DataFrame()
         try:
-            # Consulta SQL limpia sin Manzana
+            # --- CORRECCIÓN: Agregamos d.Manzana de vuelta al SELECT ---
             query = """
                 SELECT d.IdDerecho as Id, c.Nombre as Comunidad, d.NoCertificado, 
+                       d.Manzana, -- <-- RESTAURADO EN LA CONSULTA
                        d.NoParcela AS Lote,
                        d.MedidaCantidad, d.MedidaUnidad, 0.0 as PrecioBase, 
                        d.EstatusVenta, s.NombreCompleto, d.ActoJuridico

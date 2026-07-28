@@ -179,25 +179,12 @@ class Controller:
     def buscar_terrenos(self):
         try:
             comu = self.view.combo_terr_com.get()
-            
-            # --- NUEVO: Leemos de las cajas de texto (Entry) directamente ---
-            lote = self.view.entry_lote.get().strip() if hasattr(self.view, 'entry_lote') else self.view.e_lote.get().strip() if hasattr(self.view, 'e_lote') else ""
-            # Si el widget se llama entry_lote:
-            if hasattr(self.view, 'entry_lote'):
-                lote = self.view.entry_lote.get().strip()
-            else:
-                # O si conserva el nombre del código de la vista de arriba
-                lote = self.view.entry_lote.get().strip() if hasattr(self.view, 'entry_lote') else ""
-            
-            # Si renombraste a self.entry_lote en la vista:
             lote = self.view.entry_lote.get().strip()
             cert = self.view.entry_busqueda_cert.get().strip()
             est = self.view.combo_estado_terreno.get()
             
-            # Línea de diagnóstico actualizada (sin manzana)
             print(f"\n[DERECHOS] Cargando: Comu='{comu}', Lote='{lote}', Est='{est}', Certificado='{cert}'")
             
-            # Mandamos a llamar al modelo pasándole el certificado
             df = self.model.buscar_terrenos_avanzado(comu, lote, est, cert)
             
             print(f"[DERECHOS] Renglones devueltos por la BD: {len(df)}")
@@ -207,16 +194,18 @@ class Controller:
                 
             for _, row in df.iterrows():
                 medida = f"{row['MedidaCantidad']} {row['MedidaUnidad']}"
+                # --- NUEVO ORDEN DE COLUMNAS CON MANZANA REINCORPORADO ---
                 valores = [
                     row["Id"],                            # Posición 0
                     row["Comunidad"],                     # Posición 1
                     row["NoCertificado"],                 # Posición 2
-                    row["Lote"],                          # Posición 3 (Lote / Parcela)
-                    medida,                               # Posición 4
-                    f"${float(row['PrecioBase']):,.2f}",  # Posición 5
-                    row["EstatusVenta"],                  # Posición 6 (Estado)
-                    row["NombreCompleto"] or "---",        # Posición 7
-                    row["ActoJuridico"]                   # Posición 8
+                    row["Manzana"] or "0",                # Posición 3 (Manzana de vuelta)
+                    row["Lote"],                          # Posición 4 (Lote / Parcela)
+                    medida,                               # Posición 5
+                    f"${float(row['PrecioBase']):,.2f}",  # Posición 6
+                    row["EstatusVenta"],                  # Posición 7 (Estado)
+                    row["NombreCompleto"] or "---",        # Posición 8
+                    row["ActoJuridico"]                   # Posición 9
                 ]
                 self.view.tree_terrenos.insert("", "end", values=valores)
         except Exception as e:
@@ -248,17 +237,16 @@ class Controller:
             )
             return
 
-        # Obtenemos los valores de la fila seleccionada
         vals = self.view.tree_terrenos.item(sel[0])["values"]
         
-        # --- CORRECCIÓN: Cambiamos vals[6] por vals[7] ---
-        estado_venta = str(vals[6])  # Columna 7: Estado (Disponible/Vendido)
+        # --- REVERTIDO ÍNDICE: Cambia de 6 de vuelta a 7 por reincorporación de Manzana ---
+        estado_venta = str(vals[7]).strip()  
 
         if estado_venta == "Disponible":
             self.view.btn_accion_terreno.config(
                 text="🛒 VENDER DERECHO", state="normal", bg="#27AE60", fg="white"
             )
-        elif estado_venta == "Vendido":
+        elif estado_venta in ("Vendido", "En Proceso de Cesión"):
             self.view.btn_accion_terreno.config(
                 text="🔄 TRASPASAR DERECHOS", state="normal", bg="#E67E22", fg="white"
             )
@@ -268,13 +256,13 @@ class Controller:
             )
         
     def ejecutar_accion_terreno(self):
-        """Lógica del botón dinámico: Vende si está disponible, Traspasa si ya tiene dueño"""
+        """Lógica del botón dinámico"""
         sel = self.view.tree_terrenos.selection()
         if not sel: return
         vals = self.view.tree_terrenos.item(sel[0])["values"]
         
-        # --- CORRECCIÓN: Cambiamos vals[6] por vals[7] ---
-        if str(vals[6]) == "Disponible":
+        # --- REVERTIDO ÍNDICE: Cambia de 6 de vuelta a 7 ---
+        if str(vals[7]).strip() == "Disponible":
             self.abrir_venta_terreno()
         else:
             self.abrir_traspaso_terreno()
@@ -348,7 +336,9 @@ class Controller:
         sel = self.view.tree_terrenos.selection()
         if not sel: return
         vals = self.view.tree_terrenos.item(sel[0])['values']
-        if str(vals[6]) != "Vendido":
+        
+        # --- REVERTIDO ÍNDICE: Cambia de 6 de vuelta a 7 ---
+        if str(vals[7]).strip() != "Vendido":
             messagebox.showwarning("Atención", "Solo se puede entregar título a derechos ya vendidos/asignados.")
             return
         if messagebox.askyesno("Confirmar", f"¿Marcar Título del Lote {vals[0]} como ENTREGADO?"):
