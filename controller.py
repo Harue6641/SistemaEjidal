@@ -380,49 +380,114 @@ class Controller:
         res = self.model.get_sujeto_detalle(uid)
         if not res or not res[0]: return
         datos = res[0]
-        nombre_f = "".join(x for x in datos["Nombre"] if x.isalnum() or x in " -_")
+        nombre_f = "".join(x for x in datos["NombreCompleto"] if x.isalnum() or x in " -_")
         name_file = os.path.join("Comprobantes", f"{nombre_f}_{datetime.now().strftime('%H%M%S')}.pdf")
         
         try:
-            width, height = 21.5*cm, 14*cm
-            c = canvas.Canvas(name_file, pagesize=(width, height))
-            c.setStrokeColor(colors.HexColor("#2C3E50")); c.setLineWidth(2)
-            c.rect(0.5*cm, 0.5*cm, width-1*cm, height-1*cm) # Borde Pro
+            # Creamos el lienzo del PDF con tamaño CARTA VERTICAL estándar (Portrait)
+            from reportlab.lib.pagesizes import letter
+            c = canvas.Canvas(name_file, pagesize=letter)
             
-            try:
-                logo = ImageReader(resource_path("logo.png"))
-                c.drawImage(logo, 1*cm, height-2.8*cm, 2.2*cm, 2.2*cm, mask='auto')
-            except: pass
-            
-            c.setFont("Helvetica-Bold", 16); c.drawString(3.5*cm, height-1.8*cm, "EJIDO LA CRUZ")
-            c.setFont("Helvetica", 10); c.drawRightString(width-1*cm, height-1.5*cm, f"FECHA: {str(fecha)[:10]}")
-            c.drawRightString(width-1*cm, height-2.1*cm, f"FOLIO RAN: {uid}")
-            c.line(1*cm, height-3.2*cm, width-1*cm, height-3.2*cm)
-            
-            c.setFont("Helvetica-Bold", 11); c.drawString(1.2*cm, height-4.2*cm, "TITULAR DEL DERECHO:")
-            c.setFont("Helvetica", 12); c.drawString(1.2*cm, height-4.8*cm, datos['NombreCompleto'].upper())
-            
-            c.setFillColor(colors.HexColor("#EBEDEF")); c.rect(1*cm, height-7.5*cm, width-2*cm, 2*cm, fill=1, stroke=0)
-            c.setFillColor(colors.black); c.setFont("Helvetica-Bold", 11)
-            c.drawString(1.5*cm, height-6.2*cm, f"CONCEPTO: {concepto.upper()}")
-            c.setFont("Helvetica", 10)
-            detalles_l = str(detalles).replace('[','').replace(']','').replace("'","")
-            c.drawString(1.5*cm, height-7*cm, f"DETALLES: {detalles_l[:85]}")
-            
-            # QR Seguro
+            # Generar el código QR una sola vez de forma segura
             qr_p = os.path.join(tempfile.gettempdir(), f"qr_sace_{uid}.png")
             qrcode.make(f"SACE-LA-CRUZ|FOLIO:{uid}|MONTO:{monto}").save(qr_p)
-            c.drawImage(qr_p, width-4*cm, 1*cm, 3*cm, 3*cm)
+
+            # Función interna ayudante que dibuja el diseño de un solo recibo
+            # asumiendo que el origen (0,0) es la esquina inferior izquierda de la media hoja
+            def dibujar_diseño_recibo(canvas_obj):
+                width, height = 21.59*cm, 13.97*cm # Dimensiones exactas de media hoja carta
+                
+                # Borde azul perimetral elegante
+                canvas_obj.setStrokeColor(colors.HexColor("#1B4F72"))
+                canvas_obj.setLineWidth(1)
+                canvas_obj.rect(0.5*cm, 0.5*cm, width-1*cm, height-1*cm) # Borde Pro
+                
+                # Logotipo
+                try:
+                    logo = ImageReader(resource_path("logo.png"))
+                    canvas_obj.drawImage(logo, 1.2*cm, height-2.8*cm, 2.2*cm, 2.2*cm, mask='auto')
+                except: 
+                    pass
+                
+                # Cabecera
+                canvas_obj.setFont("Helvetica-Bold", 16)
+                canvas_obj.setFillColor(colors.HexColor("#1B4F72"))
+                canvas_obj.drawString(3.5*cm, height-1.8*cm, "EJIDO LA CRUZ")
+                
+                # Fecha y Folio
+                canvas_obj.setFillColor(colors.black)
+                canvas_obj.setFont("Helvetica", 10)
+                canvas_obj.drawRightString(width-1.2*cm, height-1.5*cm, f"FECHA: {str(fecha)[:10]}")
+                canvas_obj.drawRightString(width-1.2*cm, height-2.1*cm, f"FOLIO: {uid}")
+                canvas_obj.line(1.2*cm, height-3.2*cm, width-1.2*cm, height-3.2*cm)
+                
+                # Titular
+                canvas_obj.setFont("Helvetica-Bold", 11)
+                canvas_obj.drawString(1.5*cm, height-4.2*cm, "TITULAR DEL DERECHO:")
+                canvas_obj.setFont("Helvetica", 12)
+                canvas_obj.drawString(1.5*cm, height-4.8*cm, datos['NombreCompleto'].upper())
+                
+                # Concepto y detalles (Recuadro gris de fondo)
+                canvas_obj.setFillColor(colors.HexColor("#F4F6F7"))
+                canvas_obj.rect(1.2*cm, height-7.5*cm, width-2.4*cm, 2*cm, fill=1, stroke=0)
+                
+                canvas_obj.setFillColor(colors.black)
+                canvas_obj.setFont("Helvetica-Bold", 11)
+                canvas_obj.drawString(1.7*cm, height-6.2*cm, f"CONCEPTO: {concepto.upper()}")
+                canvas_obj.setFont("Helvetica", 10)
+                detalles_l = str(detalles).replace('[','').replace(']','').replace("'","")
+                canvas_obj.drawString(1.7*cm, height-7*cm, f"DETALLES: {detalles_l[:80]}")
+                
+                # Código QR
+                canvas_obj.drawImage(qr_p, width-4.5*cm, 1*cm, 3*cm, 3*cm)
+                
+                # Firmas de conformidad (Espaciado de 0.6cm para evitar tachaduras)
+                canvas_obj.setLineWidth(1)
+                canvas_obj.setFont("Helvetica", 8)
+                canvas_obj.setStrokeColor(colors.black)
+                
+                # Firma 1: Titular
+                canvas_obj.line(5*cm, 2.5*cm, 9*cm, 2.5*cm)
+                canvas_obj.drawCentredString(7*cm, 1.9*cm, "FIRMA TITULAR")
+                
+                # Firma 2: Caja
+                canvas_obj.line(11*cm, 2.5*cm, 15*cm, 2.5*cm)
+                canvas_obj.drawCentredString(13*cm, 1.9*cm, "CAJA / COMISARIADO")
+                
+                # Monto Total destacado
+                canvas_obj.setFont("Helvetica-Bold", 18)
+                canvas_obj.drawString(1.2*cm, 2.5*cm, f"TOTAL: ${float(monto):,.2f}")
+
+            # --- DIBUJAR COPIA 1: MITAD INFERIOR (Caja) ---
+            c.saveState()
+            c.translate(0, 0) # El origen se queda abajo
+            dibujar_diseño_recibo(c)
+            c.restoreState()
             
-            # Firmas
-            c.setLineWidth(1); c.setFont("Helvetica", 8); c.setStrokeColor(colors.black)
-            c.line(5*cm, 2.5*cm, 9*cm, 2.5*cm); c.drawCentredString(7*cm, 2*cm, "FIRMA TITULAR")
-            c.line(11*cm, 2.5*cm, 15*cm, 2.5*cm); c.drawCentredString(13*cm, 2*cm, "CAJA / COMISARIADO")
+            # --- DIBUJAR LÍNEA PUNTEADA DIVISORIA EN MEDIO DE LA HOJA ---
+            c.setStrokeColor(colors.HexColor("#7F8C8D"))
+            c.setLineWidth(1)
+            c.setDash([5, 5]) # Formato de línea de corte punteada
+            # Hoja carta mide 27.94cm de alto. La mitad exacta es 13.97cm
+            c.line(0.5*cm, 13.97*cm, 21.09*cm, 13.97*cm)
+            c.setDash([]) # Limpiar el patrón punteado
             
-            c.setFont("Helvetica-Bold", 18); c.drawString(1.2*cm, 2.5*cm, f"TOTAL: ${float(monto):,.2f}")
-            c.save(); os.startfile(name_file)
-            if os.path.exists(qr_p): os.remove(qr_p)
-        except Exception as e: print(f"Error Ticket: {e}")
+            # --- DIBUJAR COPIA 2: MITAD SUPERIOR (Entrega) ---
+            c.saveState()
+            c.translate(0, 13.97*cm) # Movemos el origen hacia la mitad superior
+            dibujar_diseño_recibo(c)
+            c.restoreState()
+            
+            # Guardamos el PDF de forma física
+            c.save()
+            os.startfile(name_file)
+            
+            # Eliminar el archivo temporal del código QR
+            if os.path.exists(qr_p): 
+                os.remove(qr_p)
+                
+        except Exception as e: 
+            print(f"Error Ticket: {e}")
 
     def reimprimir_transaccion(self, v, uid):
         # v: [Fecha, Concepto, Detalles, Tipo, Monto]
@@ -434,29 +499,33 @@ class Controller:
         nombre_base = f"Reporte_Diario_{tipo}_{fecha.strftime('%d-%m-%Y')}_{datetime.now().strftime('%H%M%S')}.pdf"
         nombre_file = os.path.join("Reportes", nombre_base)
         
-        c = canvas.Canvas(nombre_file, pagesize=landscape(letter))
-        ancho_pag, alto_pag = landscape(letter)
+        # --- DEFINITIVO: Cambiamos landscape(letter) a letter vertical ---
+        c = canvas.Canvas(nombre_file, pagesize=letter)
+        ancho_pag, alto_pag = letter
 
-        # Configuración de columnas según el tipo de reporte
+        # Coordenadas X optimizadas para el ancho de la hoja vertical (Portrait)
         if tipo == "Movimientos":
             df = self.model.obtener_reporte_diario_movimientos(fecha)
             headers = ["USUARIO", "CONCEPTO", "TIPO", "MONTO", "REGISTRÓ"]
-            col_pos = [1*cm, 8*cm, 14*cm, 17*cm, 21*cm]; idx_m = 3
+            col_pos = [1*cm, 6*cm, 11*cm, 14*cm, 17.5*cm]
+            idx_m = 3
         elif tipo == "Gastos":
             df = self.model.obtener_reporte_diario_gastos(fecha)
             headers = ["CONCEPTO", "A QUIEN SE PAGÓ", "MONTO", "DETALLES"]
-            col_pos = [1*cm, 8*cm, 14*cm, 18*cm]; idx_m = 2
+            col_pos = [1*cm, 6.5*cm, 11.5*cm, 14.5*cm]
+            idx_m = 2
         else: # Donativos
             df = self.model.obtener_reporte_diario_donativos(fecha)
             headers = ["BENEFACTOR", "RECIBE", "MONTO", "DETALLES"]
-            col_pos = [1*cm, 8*cm, 14*cm, 18*cm]; idx_m = 2
+            col_pos = [1*cm, 6.5*cm, 11.5*cm, 14.5*cm]
+            idx_m = 2
 
         def head(canvas_obj):
             try: canvas_obj.drawImage(ImageReader(resource_path("logo.png")), 1*cm, alto_pag - 2.5*cm, 2*cm, 2*cm, mask='auto')
             except: pass
-            canvas_obj.setFont("Helvetica-Bold", 16); canvas_obj.setFillColor(colors.darkblue)
+            canvas_obj.setFont("Helvetica-Bold", 14); canvas_obj.setFillColor(colors.HexColor("#1B4F72"))
             canvas_obj.drawString(3.5*cm, alto_pag - 1.5*cm, "SACE - SISTEMA DE GESTIÓN EJIDAL")
-            canvas_obj.setFont("Helvetica", 11); canvas_obj.setFillColor(colors.black)
+            canvas_obj.setFont("Helvetica", 10); canvas_obj.setFillColor(colors.black)
             canvas_obj.drawString(3.5*cm, alto_pag - 2.1*cm, f"REPORTE DETALLADO DE {tipo.upper()}")
             canvas_obj.drawRightString(ancho_pag - 1*cm, alto_pag - 1.5*cm, f"Fecha: {fecha.strftime('%d/%m/%Y')}")
             
@@ -478,13 +547,13 @@ class Controller:
                     c.setFillColor(colors.black); c.setFont("Courier", 9)
 
                 vals = list(row)
-                for i, v in enumerate(vals): c.drawString(col_pos[i] + 0.2*cm, y, str(v)[:35])
+                for i, v in enumerate(vals): c.drawString(col_pos[i] + 0.2*cm, y, str(v)[:23])
                 try: total += float(vals[idx_m])
                 except: pass
                 c.setStrokeColor(colors.lightgrey); c.line(1*cm, y-0.2*cm, ancho_pag-1*cm, y-0.2*cm); y -= 0.7*cm
 
-        c.setFont("Helvetica-Bold", 12); c.setFillColor(colors.black)
-        c.drawString(15*cm, y-1*cm, f"TOTAL ACUMULADO: ${total:,.2f}")
+        c.setFont("Helvetica-Bold", 11); c.setFillColor(colors.black)
+        c.drawString(12*cm, y-1*cm, f"TOTAL ACUMULADO: ${total:,.2f}")
         c.save(); os.startfile(nombre_file)
 
     # 1. MÉTODO PUENTE (Llamado directamente desde la ventana de Reportes en la Vista)
@@ -514,7 +583,7 @@ class Controller:
         import os
         import pandas as pd
         from reportlab.pdfgen import canvas
-        from reportlab.lib.pagesizes import landscape, letter
+        from reportlab.lib.pagesizes import letter  # <-- Cambiado a letter vertical
         from reportlab.lib.units import cm
         from reportlab.lib import colors
 
@@ -523,79 +592,78 @@ class Controller:
             
         nombre_file = os.path.join("Reportes", f"Reporte_Rango_{tipo}_{fi.strftime('%Y%m%d')}_al_{ff.strftime('%Y%m%d')}.pdf")
         
-        c = canvas.Canvas(nombre_file, pagesize=landscape(letter))
-        ancho, alto = landscape(letter)
+        # --- DEFINITIVO: Cambiamos landscape(letter) a letter vertical ---
+        c = canvas.Canvas(nombre_file, pagesize=letter)
+        ancho, alto = letter
         df, _ = self.model.obtener_reporte_rango(tipo, fi, ff)
         
-        # Posicionamiento de columnas (coordenadas X en centímetros para modo Horizontal/Landscape):
-        # 1. USUARIO, 2. CONCEPTO, 3. TIPO, 4. MONTO, 5. REGISTRÓ
-        col_x = [1.2*cm, 8.5*cm, 14.5*cm, 17.5*cm, 21.0*cm]
+        # Coordenadas X optimizadas para el ancho de la hoja vertical (Portrait)
+        col_x = [1.2*cm, 6.0*cm, 11.5*cm, 14.2*cm, 17.2*cm]
+
+        # --- NUEVO: Definimos encabezados dinámicos inteligentes para el PDF ---
+        if tipo == "Movimientos":
+            headers = ["USUARIO", "CONCEPTO", "TIPO", "MONTO", "FECHA"]
+        elif tipo == "Gastos":
+            headers = ["PAGADO A", "CONCEPTO", "TIPO", "MONTO", "FECHA"]
+        else: # Donativos
+            headers = ["BENEFACTOR", "DETALLES", "TIPO", "MONTO", "FECHA"]
 
         def head(canvas_obj):
-            # --- 1. DIBUJAR LOGO (Extremo izquierdo superior) ---
             try:
                 ruta_logo = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logo.png")
                 if os.path.exists(ruta_logo):
-                    # Dibujamos el logo redondo de 1.8cm
                     canvas_obj.drawImage(ruta_logo, 1.2*cm, alto - 2.8*cm, width=1.8*cm, height=1.8*cm, mask='auto')
             except Exception as e:
                 print(f"No se pudo cargar el logo en el PDF: {e}")
 
-            # --- 2. TÍTULOS DE CABECERA ---
-            canvas_obj.setFont("Helvetica-Bold", 16)
-            canvas_obj.setFillColor(colors.HexColor("#1B4F72")) # Azul corporativo
+            canvas_obj.setFont("Helvetica-Bold", 14)
+            canvas_obj.setFillColor(colors.HexColor("#1B4F72"))
             canvas_obj.drawString(3.3*cm, alto - 1.4*cm, "SISTEMA DE GESTIÓN INTEGRAL EJIDAL")
             
-            canvas_obj.setFont("Helvetica-Bold", 10)
-            canvas_obj.setFillColor(colors.HexColor("#5D6D7E")) # Gris oscuro
+            canvas_obj.setFont("Helvetica-Bold", 9)
+            canvas_obj.setFillColor(colors.HexColor("#5D6D7E"))
             canvas_obj.drawString(3.3*cm, alto - 2.1*cm, f"REPORTE DETALLADO DE {tipo.upper()} POR PERIODO")
 
-            # --- 3. FECHA Y RANGOS (Extremo derecho superior) ---
-            canvas_obj.setFont("Helvetica", 10)
+            canvas_obj.setFont("Helvetica", 9)
             canvas_obj.setFillColor(colors.black)
             canvas_obj.drawRightString(ancho - 1.2*cm, alto - 1.4*cm, f"Fecha: {datetime.now().strftime('%d/%m/%Y')}")
             canvas_obj.drawRightString(ancho - 1.2*cm, alto - 2.1*cm, f"Rango: {fi.strftime('%d/%m/%Y')} al {ff.strftime('%d/%m/%Y')}")
 
-            # --- 4. BARRA DE ENCABEZADO DE TABLA (Azul Marino Sólido) ---
             canvas_obj.setFillColor(colors.HexColor("#2C3E50"))
             canvas_obj.rect(1.2*cm, alto - 4.1*cm, ancho - 2.4*cm, 0.8*cm, fill=1, stroke=0)
 
-            # --- 5. TEXTO EN EL ENCABEZADO DE TABLA (Blanco) ---
+            # --- NUEVO: Dibujamos los encabezados de forma dinámica ---
             canvas_obj.setFillColor(colors.white)
             canvas_obj.setFont("Helvetica-Bold", 10)
             y_text = alto - 3.6*cm
-            canvas_obj.drawString(col_x[0], y_text, "USUARIO")
-            canvas_obj.drawString(col_x[1], y_text, "CONCEPTO")
-            canvas_obj.drawString(col_x[2], y_text, "TIPO")
-            canvas_obj.drawString(col_x[3], y_text, "MONTO")
-            canvas_obj.drawString(col_x[4], y_text, "REGISTRÓ")
+            canvas_obj.drawString(col_x[0], y_text, headers[0])
+            canvas_obj.drawString(col_x[1], y_text, headers[1])
+            canvas_obj.drawString(col_x[2], y_text, headers[2])
+            canvas_obj.drawString(col_x[3], y_text, headers[3])
+            canvas_obj.drawString(col_x[4], y_text, headers[4])
 
             return alto - 4.7*cm
 
         y = head(c)
         total_periodo = 0.0
         
-        # Iteramos sobre los registros para dibujar la cuadrícula de datos
         for _, row in df.iterrows():
-            # Si nos quedamos sin espacio vertical en la hoja, creamos otra página
             if y < 2*cm: 
                 c.showPage()
                 y = head(c)
                 
             vals = list(row)
             
-            # Dibujamos las cadenas de texto del registro
-            c.setFont("Helvetica", 9)
-            c.setFillColor(colors.HexColor("#2C3E50")) # Texto en gris oscuro elegante
+            c.setFont("Helvetica", 8)
+            c.setFillColor(colors.HexColor("#2C3E50"))
             
-            # Recortamos las cadenas en caso de que sean muy largas para evitar encimados
-            c.drawString(col_x[0], y, str(vals[0])[:40])  # Usuario
-            c.drawString(col_x[1], y, str(vals[1])[:30])  # Concepto
-            c.drawString(col_x[2], y, str(vals[2]))        # Tipo (Cargo/Abono)
-            c.drawString(col_x[3], y, f"{float(vals[3]):,.1f}")  # Monto sin símbolo '$'
-            c.drawString(col_x[4], y, str(vals[4])[:30])  # Registró
+            c.drawString(col_x[0], y, str(vals[0])[:25])
+            c.drawString(col_x[1], y, str(vals[1])[:30])
+            c.drawString(col_x[2], y, str(vals[2]))
+            c.drawString(col_x[3], y, f"{float(vals[3]):,.1f}")
+            # --- IMPRESIÓN DIRECTA DE LA FECHA DE LA TRANSACCIÓN (Sin variables intermedias) ---
+            c.drawString(col_x[4], y, str(vals[4])[:10])
 
-            # Dibujamos línea divisoria horizontal gris clara abajo del registro
             c.setStrokeColor(colors.HexColor("#D5DBDB"))
             c.setLineWidth(0.5)
             c.line(1.2*cm, y - 0.2*cm, ancho - 1.2*cm, y - 0.2*cm)
@@ -603,7 +671,6 @@ class Controller:
             total_periodo += float(vals[3])
             y -= 0.7*cm
             
-        # Dibujamos la fila del total al final de la tabla
         c.setFont("Helvetica-Bold", 11)
         c.setFillColor(colors.HexColor("#1B4F72"))
         c.drawRightString(ancho - 1.2*cm, y - 1*cm, f"TOTAL DEL PERIODO: ${total_periodo:,.2f}")
@@ -701,63 +768,85 @@ class Controller:
         path = os.path.join("Egresos", f"EGRESO_{nombre_l}_{datetime.now().strftime('%H%M%S')}.pdf")
         
         try:
-            width, height = 21.5*cm, 14*cm
-            can = canvas.Canvas(path, pagesize=(width, height))
+            from reportlab.lib.pagesizes import letter
+            can = canvas.Canvas(path, pagesize=letter)
             
-            # --- 1. BORDE PERIMETRAL (Azul Corporativo) ---
-            can.setStrokeColor(colors.HexColor("#1B4F72"))
+            def dibujar_diseño_gasto(canvas_obj):
+                width, height = 21.59*cm, 13.97*cm
+                
+                # Borde azul perimetral elegante
+                canvas_obj.setStrokeColor(colors.HexColor("#1B4F72"))
+                canvas_obj.setLineWidth(1)
+                canvas_obj.rect(0.5*cm, 0.5*cm, width-1*cm, height-1*cm)
+                
+                # Logotipo
+                try:
+                    logo = ImageReader(resource_path("logo.png"))
+                    canvas_obj.drawImage(logo, 1.2*cm, height-2.8*cm, 2.2*cm, 2.2*cm, mask='auto')
+                except: 
+                    pass
+                
+                # Cabecera
+                canvas_obj.setFont("Helvetica-Bold", 16)
+                canvas_obj.setFillColor(colors.HexColor("#1B4F72"))
+                canvas_obj.drawString(3.8*cm, height-1.8*cm, "EJIDO LA CRUZ")
+                
+                # Subtítulo
+                canvas_obj.setFont("Helvetica-Bold", 12)
+                canvas_obj.setFillColor(colors.black)
+                canvas_obj.drawCentredString(width/2, height-2.5*cm, "COMPROBANTE DE EGRESO")
+                
+                # Fecha
+                canvas_obj.setFont("Helvetica", 10)
+                canvas_obj.drawRightString(width-1.5*cm, height-1.5*cm, f"FECHA: {f.strftime('%d/%m/%Y')}")
+                
+                # Datos del egreso
+                canvas_obj.setFont("Helvetica-Bold", 11)
+                canvas_obj.drawString(1.5*cm, height-4.5*cm, f"PAGADO A: {p.upper()}")
+                
+                canvas_obj.setFont("Helvetica", 10)
+                canvas_obj.drawString(1.5*cm, height-5.2*cm, f"CONCEPTO: {c.upper()}")
+                canvas_obj.drawString(1.5*cm, height-5.9*cm, f"DETALLES: {d}")
+                
+                # Recuadro gris para el total
+                canvas_obj.setFillColor(colors.HexColor("#F4F6F7"))
+                canvas_obj.rect(width/2-4*cm, height-7.8*cm, 8*cm, 1.2*cm, fill=1, stroke=0)
+                
+                canvas_obj.setFillColor(colors.black)
+                canvas_obj.setFont("Helvetica-Bold", 16)
+                canvas_obj.drawCentredString(width/2, height-7.3*cm, f"${float(m):,.2f} M.N.")
+                
+                # Firmas de conformidad (Espaciado de 0.6cm para evitar tachaduras)
+                canvas_obj.setLineWidth(1)
+                canvas_obj.setFont("Helvetica", 8)
+                canvas_obj.setStrokeColor(colors.black)
+                
+                # Firma 1: Autorizó
+                canvas_obj.line(2*cm, 2.5*cm, 8*cm, 2.5*cm)
+                canvas_obj.drawCentredString(5*cm, 1.9*cm, f"AUTORIZÓ: {a.upper()}")
+                
+                # Firma 2: Recibió conformidad
+                canvas_obj.line(width-8*cm, 2.5*cm, width-2*cm, 2.5*cm)
+                canvas_obj.drawCentredString(width-5*cm, 1.9*cm, "RECIBÍ CONFORMIDAD")
+            
+            # Dibujar copia inferior (Caja)
+            can.saveState()
+            can.translate(0, 0)
+            dibujar_diseño_gasto(can)
+            can.restoreState()
+            
+            # Línea divisoria punteada
+            can.setStrokeColor(colors.HexColor("#7F8C8D"))
             can.setLineWidth(1)
-            can.rect(0.5*cm, 0.5*cm, width-1*cm, height-1*cm)
+            can.setDash(5, 5)
+            can.line(0.5*cm, 13.97*cm, 21.09*cm, 13.97*cm)
+            can.setDash()
             
-            # --- 2. LOGOTIPO DEL EJIDO (Esquina superior izquierda) ---
-            try:
-                logo = ImageReader(resource_path("logo.png"))
-                can.drawImage(logo, 1.2*cm, height-2.8*cm, 2.2*cm, 2.2*cm, mask='auto')
-            except: 
-                pass
-            
-            # --- 3. CABECERA ---
-            can.setFont("Helvetica-Bold", 16)
-            can.setFillColor(colors.HexColor("#1B4F72"))
-            can.drawString(3.8*cm, height-1.8*cm, "EJIDO LA CRUZ")
-            
-            # --- 4. SUBTÍTULO ---
-            can.setFont("Helvetica-Bold", 12)
-            can.setFillColor(colors.black)
-            can.drawCentredString(width/2, height-2.5*cm, "COMPROBANTE DE EGRESO")
-            
-            # --- 5. FECHA (Extremo derecho superior) ---
-            can.setFont("Helvetica", 10)
-            can.drawRightString(width-1.5*cm, height-1.5*cm, f"FECHA: {f.strftime('%d/%m/%Y')}")
-            
-            # --- 6. DATOS DEL EGRESO ---
-            can.setFont("Helvetica-Bold", 11)
-            can.drawString(1.5*cm, height-4.5*cm, f"PAGADO A: {p.upper()}")
-            
-            can.setFont("Helvetica", 10)
-            can.drawString(1.5*cm, height-5.2*cm, f"CONCEPTO: {c.upper()}")
-            can.drawString(1.5*cm, height-5.9*cm, f"DETALLES: {d}")
-            
-            # --- 7. RECUADRO GRIS ELEGANTE PARA EL TOTAL ---
-            can.setFillColor(colors.HexColor("#F4F6F7"))
-            can.rect(width/2-4*cm, height-7.8*cm, 8*cm, 1.2*cm, fill=1, stroke=0)
-            
-            can.setFillColor(colors.black)
-            can.setFont("Helvetica-Bold", 16)
-            can.drawCentredString(width/2, height-7.3*cm, f"${float(m):,.2f} M.N.")
-            
-            # --- 8. FIRMAS DE CONFORMIDAD (Espaciado corregido sin tachar) ---
-            can.setLineWidth(1)
-            can.setFont("Helvetica", 8)
-            can.setStrokeColor(colors.black)
-            
-            # Firma 1: Autorizó
-            can.line(2*cm, 2.5*cm, 8*cm, 2.5*cm)
-            can.drawCentredString(5*cm, 1.9*cm, f"AUTORIZÓ: {a.upper()}")
-            
-            # Firma 2: Recibió conformidad
-            can.line(width-8*cm, 2.5*cm, width-2*cm, 2.5*cm)
-            can.drawCentredString(width-5*cm, 1.9*cm, "RECIBÍ CONFORMIDAD")
+            # Dibujar copia superior (Entrega)
+            can.saveState()
+            can.translate(0, 13.97*cm)
+            dibujar_diseño_gasto(can)
+            can.restoreState()
             
             can.save()
             os.startfile(path)
@@ -777,26 +866,97 @@ class Controller:
         return False
 
     def generar_ticket_donativo(self, be, re, mo, fe, de):
-        if not os.path.exists("Donativos"): os.makedirs("Donativos")
+        if not os.path.exists("Donativos"): 
+            os.makedirs("Donativos")
+            
         nombre_l = "".join(x for x in be if x.isalnum() or x in " -_")
         path = os.path.join("Donativos", f"DONATIVO_{nombre_l}_{datetime.now().strftime('%H%M%S')}.pdf")
+        
         try:
-            width, height = 21.5*cm, 14*cm
-            can = canvas.Canvas(path, pagesize=(width, height))
-            can.setStrokeColor(colors.darkblue); can.setLineWidth(1); can.rect(0.5*cm, 0.5*cm, width-1*cm, height-1*cm)
-            try: can.drawImage(ImageReader(resource_path("logo.png")), 1.2*cm, height-2.8*cm, 2.2*cm, 2.2*cm, mask='auto')
-            except: pass
-            can.setFont("Helvetica-Bold", 16); can.setFillColor(colors.darkblue); can.drawString(3.8*cm, height-1.8*cm, "EJIDO LA CRUZ")
-            can.setFont("Helvetica-Bold", 12); can.setFillColor(colors.black); can.drawCentredString(width/2, height-2.5*cm, "CONSTANCIA DE DONATIVO")
-            txt = f"El Ejido La Cruz hace constar el donativo otorgado a {be.upper()} por la cantidad de:"
-            lines = textwrap.wrap(txt, width=80); y_t = height-4.5*cm
-            for l in lines: can.drawString(1.5*cm, y_t, l); y_t -= 0.5*cm
-            can.setFillColor(colors.HexColor("#F4F6F7")); can.rect(width/2-4*cm, y_t-1.5*cm, 8*cm, 1.2*cm, fill=1)
-            can.setFillColor(colors.black); can.setFont("Helvetica-Bold", 16); can.drawCentredString(width/2, y_t-1*cm, f"${float(mo):,.2f} M.N.")
-            can.line(2*cm, 2.5*cm, 8*cm, 2.5*cm); can.drawCentredString(5*cm, 2.1*cm, "EJIDO LA CRUZ");
-            can.line(width-8*cm, 2.5*cm, width-2*cm, 2.5*cm); can.drawCentredString(width-5*cm, 2.1*cm, "BENEFICIARIO")
-            can.save(); os.startfile(path)
-        except Exception as e: print(f"Error Donativo: {e}")
+            from reportlab.lib.pagesizes import letter
+            can = canvas.Canvas(path, pagesize=letter)
+            
+            def dibujar_diseño_donativo(canvas_obj):
+                width, height = 21.59*cm, 13.97*cm
+                
+                # Borde azul perimetral elegante
+                canvas_obj.setStrokeColor(colors.HexColor("#1B4F72"))
+                canvas_obj.setLineWidth(1)
+                canvas_obj.rect(0.5*cm, 0.5*cm, width-1*cm, height-1*cm)
+                
+                # Logotipo
+                try:
+                    logo = ImageReader(resource_path("logo.png"))
+                    canvas_obj.drawImage(logo, 1.2*cm, height-2.8*cm, 2.2*cm, 2.2*cm, mask='auto')
+                except: 
+                    pass
+                
+                # Cabecera
+                canvas_obj.setFont("Helvetica-Bold", 16)
+                canvas_obj.setFillColor(colors.HexColor("#1B4F72"))
+                canvas_obj.drawString(3.8*cm, height-1.8*cm, "EJIDO LA CRUZ")
+                
+                # Subtítulo
+                canvas_obj.setFont("Helvetica-Bold", 12)
+                canvas_obj.setFillColor(colors.black)
+                canvas_obj.drawCentredString(width/2, height-2.5*cm, "CONSTANCIA DE DONATIVO")
+                
+                # Fecha
+                canvas_obj.setFont("Helvetica", 10)
+                canvas_obj.drawRightString(width-1.5*cm, height-1.5*cm, f"FECHA: {fe.strftime('%d/%m/%Y')}")
+                
+                # Texto descriptivo (Mapeando al beneficiario que recibe)
+                canvas_obj.setFont("Helvetica", 11)
+                txt = f"El Ejido La Cruz hace constar el donativo otorgado a {be.upper()} por la cantidad de:"
+                lines = textwrap.wrap(txt, width=80)
+                y_t = height-4.2*cm
+                for l in lines:
+                    canvas_obj.drawString(1.5*cm, y_t, l)
+                    y_t -= 0.5*cm
+                
+                # Recuadro gris para el monto
+                canvas_obj.setFillColor(colors.HexColor("#F4F6F7"))
+                canvas_obj.rect(width/2-4*cm, y_t-1.5*cm, 8*cm, 1.2*cm, fill=1, stroke=0)
+                
+                canvas_obj.setFillColor(colors.black)
+                canvas_obj.setFont("Helvetica-Bold", 16)
+                canvas_obj.drawCentredString(width/2, y_t-1*cm, f"${float(mo):,.2f} M.N.")
+                
+                # Firmas de conformidad (Espaciado de 0.6cm libre de tachaduras)
+                canvas_obj.setLineWidth(1)
+                canvas_obj.setFont("Helvetica", 8)
+                canvas_obj.setStrokeColor(colors.black)
+                
+                canvas_obj.line(2*cm, 2.5*cm, 8*cm, 2.5*cm)
+                canvas_obj.drawCentredString(5*cm, 1.9*cm, "DONANTE")
+                
+                canvas_obj.line(width-8*cm, 2.5*cm, width-2*cm, 2.5*cm)
+                canvas_obj.drawCentredString(width-5*cm, 1.9*cm, "RECIBE (SACE)")
+            
+            # Dibujar copia inferior (Caja)
+            can.saveState()
+            can.translate(0, 0)
+            dibujar_diseño_donativo(can)
+            can.restoreState()
+            
+            # Línea divisoria punteada
+            can.setStrokeColor(colors.HexColor("#7F8C8D"))
+            can.setLineWidth(1)
+            can.setDash(5, 5)
+            can.line(0.5*cm, 13.97*cm, 21.09*cm, 13.97*cm)
+            can.setDash()
+            
+            # Dibujar copia superior (Entrega)
+            can.saveState()
+            can.translate(0, 13.97*cm)
+            dibujar_diseño_donativo(can)
+            can.restoreState()
+            
+            can.save()
+            os.startfile(path)
+            
+        except Exception as e: 
+            print(f"Error Donativo: {e}")
 
     # --- SECCIÓN 6: MÉTODOS AUXILIARES ---
     def get_historial(self, uid): 
@@ -835,7 +995,7 @@ class Controller:
         try:
             # --- NUEVO: Validar si el ID ya existe en la base de datos ---
             if self.model.existe_sujeto(d[0]):
-                messagebox.showwarning("Atención", f"El ID de Sujeto (RAN) {d[0]} ya se encuentra registrado en el sistema.")
+                messagebox.showwarning("Atención", f"El ID de Sujeto {d[0]} ya se encuentra registrado en el sistema.")
                 return False
                 
             if self.model.registrar_sujeto(d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8]):

@@ -46,9 +46,7 @@ class SACEModelV2:
         conn.close()
         return data if data else False
 
-    # ==========================================
-    # 1. GESTIÓN DE SUJETOS (Relación RAN)
-    # ==========================================
+
     def registrar_sujeto(self, id_s, nom, pat, mat, calidad, tipo, curp, tel, genero="M"):
         """ Llama al SP para insertar y bitacorear automáticamente, luego guarda el Género """
         conn = self.get_connection()
@@ -499,14 +497,14 @@ class SACEModelV2:
         ff_dt = ff.replace(hour=23, minute=59, second=59)
 
         if tipo == "Movimientos":
-            # Extraemos Cargos y Abonos con los 5 campos requeridos
+            # Extraemos Abonos (Pagos recibidos) con la fecha en lugar del usuario
             query = """
                 SELECT 
                     S.NombreCompleto AS Usuario,
                     M.ConceptoCategoria AS Concepto,
                     M.TipoMovimiento AS Tipo,
                     M.Monto AS Monto,
-                    ISNULL(M.UsuarioRegistro, 'N/A') AS Registro
+                    M.FechaMovimiento AS Fecha -- <--- CORRECCIÓN: Traemos la fecha en la quinta posición (posición 4)
                 FROM Movimientos M
                 JOIN Sujetos S ON M.IdSujeto = S.IdSujeto
                 WHERE M.TipoMovimiento = 'Abono' -- <--- CORRECCIÓN CONTABLE CLAVE
@@ -514,25 +512,27 @@ class SACEModelV2:
                 ORDER BY M.FechaMovimiento DESC
             """
         elif tipo == "Gastos":
+            # --- CORRECCIÓN: Traemos la fecha física real en la quinta columna ---
             query = """
                 SELECT 
                     G.PagadoA AS Usuario,
                     G.Concepto AS Concepto,
                     'Gasto' AS Tipo,
                     G.Monto AS Monto,
-                    ISNULL(G.AutorizadoPor, 'N/A') AS Registro
+                    G.Fecha AS Fecha -- <--- CORRECCIÓN: Traemos la fecha del egreso (antes era G.AutorizadoPor)
                 FROM Gastos G
                 WHERE G.Fecha BETWEEN ? AND ?
                 ORDER BY G.Fecha DESC
             """
         elif tipo == "Donativos":
+            # --- CORRECCIÓN: Traemos la fecha física real en la quinta columna ---
             query = """
                 SELECT 
                     D.Benefactor AS Usuario,
                     ISNULL(D.Detalles, 'Donativo Recibido') AS Concepto,
                     'Donativo' AS Tipo,
                     D.Monto AS Monto,
-                    'N/A' AS Registro
+                    D.Fecha AS Fecha -- <--- CORRECCIÓN: Traemos la fecha del donativo (antes era 'N/A')
                 FROM Donativos D
                 WHERE D.Fecha BETWEEN ? AND ?
                 ORDER BY D.Fecha DESC

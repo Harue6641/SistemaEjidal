@@ -253,7 +253,7 @@ class DetalleUsuarioWindow(tk.Toplevel):
         self.balance = balance
         self.mis_derechos_df = derechos_df # Guardamos los derechos para usarlos en el combo
         
-        self.title(f"Expediente RAN: {user_data['IdSujeto']}")
+        self.title(f"Expediente: {user_data['IdSujeto']}")
         self.grab_set()
         self.configure(bg="white")
         
@@ -504,11 +504,11 @@ class DetalleUsuarioWindow(tk.Toplevel):
 
 class RegistroUsuarioForm(tk.Toplevel):
     def __init__(self, parent, controller):
-        super().__init__(parent); self.controller = controller; self.title("Alta de Titular RAN"); self.grab_set()
+        super().__init__(parent); self.controller = controller; self.title("Alta de Titular"); self.grab_set()
         
         centrar_ventana(self, 400, 550)
         
-        tk.Label(self, text="ID SUJETO (RAN):", font=("Arial", 9, "bold")).pack(pady=5)
+        tk.Label(self, text="ID SUJETO:", font=("Arial", 9, "bold")).pack(pady=5)
         self.e_id = tk.Entry(self); self.e_id.pack()
         
         tk.Label(self, text="Nombre(s):").pack(pady=2)
